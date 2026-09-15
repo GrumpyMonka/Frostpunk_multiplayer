@@ -1,0 +1,23 @@
+FROSTPUNK MULTIPLAYER - SECURITY AND TRANSPARENCY
+
+This community mod does not install a service, create an autostart entry,
+launch PowerShell, modify Microsoft Defender, or download executable files.
+
+To implement the in-game multiplayer menu, FrostpunkMultiplayerLauncher.exe
+starts or attaches to the supported Frostpunk.exe process and loads
+FrostMenuMod.dll into that process. Security products can classify this form of
+mod loading as suspicious because unrelated malicious software can use similar
+Windows APIs. The launcher verifies that the target is a 64-bit Frostpunk.exe;
+the injected mod then resolves every required engine function from masked code
+signatures and stops safely if a signature is missing or ambiguous.
+
+The build is intentionally distributed without a packer, obfuscator,
+self-extracting executable or password-protected archive. Verify all included
+files with SHA256SUMS.txt. The source code is available at:
+
+https://github.com/Fitchers/Frostpunk_multiplayer
+
+Do not disable antivirus protection or add a broad folder exclusion. Report an
+unexpected detection with the detection name, file name and SHA-256 so it can
+be investigated and submitted to the antivirus vendor as a possible false
+positive.

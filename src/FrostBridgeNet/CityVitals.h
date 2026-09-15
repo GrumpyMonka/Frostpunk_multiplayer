@@ -13,7 +13,7 @@ std::int32_t average(Reader& read, std::uintptr_t base, std::uintptr_t global,
     using resources::value;
     const auto object = value<std::uintptr_t>(read, base + global);
     if (!object || !resources::pointer(*object) ||
-        value<std::uintptr_t>(read, *object) != base + vtable ||
+        (vtable && value<std::uintptr_t>(read, *object) != base + vtable) ||
         value<std::uint8_t>(read, *object + initialized) != 1 ||
         value<std::uint8_t>(read, *object + initialized + 1) != 1) return -1;
     const auto total = value<float>(read, *object + totalOffset);
@@ -27,5 +27,13 @@ template<class Reader>
 Snapshot readSnapshot(Reader read, std::uintptr_t base) {
     return {average(read, base, 0x3FD3DE0, 0x2013278, 0x2160, 0x2164),
             average(read, base, 0x3FD1410, 0x1FF0140, 0x2198, 0x21E8)};
+}
+
+template<class Reader>
+Snapshot readSnapshot(Reader read, std::uintptr_t base,
+                      std::uintptr_t hopeGlobal, std::uintptr_t hopeVtable,
+                      std::uintptr_t discontentGlobal, std::uintptr_t discontentVtable) {
+    return {average(read, base, hopeGlobal, hopeVtable, 0x2160, 0x2164),
+            average(read, base, discontentGlobal, discontentVtable, 0x2198, 0x21E8)};
 }
 }

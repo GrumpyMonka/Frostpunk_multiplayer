@@ -17,30 +17,11 @@
 #include "../OverlayControl.h"
 #include "../SessionControl.h"
 #include "../SaveControl.h"
+#include "../FrostpunkCompatibility.h"
+#include "../FrostBridgeNet/CityVitals.h"
 #include "../FrostBridgeNet/ResourceReader.h"
 
 namespace {
-
-constexpr std::uintptr_t kMainMenuUpdateRva = 0x1A770F0;
-constexpr std::uintptr_t kMainMenuBindButtonsRva = 0x1A76B80;
-constexpr std::uintptr_t kMenuPanelCallbackRva = 0x1A748E0;
-constexpr std::uintptr_t kScenariosPanelUpdateRva = 0x1A7B180;
-constexpr std::uintptr_t kScenariosStartCallbackRva = 0x1A7BEA0;
-constexpr std::uintptr_t kScenarioRowCallbackRva = 0x1A7BAF0;
-constexpr std::uintptr_t kSetButtonEnabledRva = 0xFCD100;
-constexpr std::uintptr_t kBindButtonCallbackRva = 0xFCCF20;
-constexpr std::uintptr_t kSetUiStateRva = 0xF75DA0;
-constexpr std::uintptr_t kMainMenuVtableRva = 0x204C488;
-constexpr std::uintptr_t kScenariosPanelVtableRva = 0x204C610;
-constexpr std::uintptr_t kUIButtonVtableRva = 0x1D75E08;
-
-constexpr std::uintptr_t kStringCtorRva = 0xE48BA0;
-constexpr std::uintptr_t kStringDtorRva = 0xE47C30;
-constexpr std::uintptr_t kFindChildRva = 0xF77CC0;
-constexpr std::uintptr_t kCastUITextRva = 0x147B790;
-constexpr std::uintptr_t kSetUITextRva = 0x106B5F0;
-constexpr std::uintptr_t kSetVisibilityRva = 0xFCD9F0;
-constexpr std::uintptr_t kSetUiTransformRva = 0x10504B0;
 
 constexpr std::size_t kMultiplayerButtonOffset = 0xF8;
 constexpr std::size_t kPanelRootOffset = 0xA8;
@@ -108,7 +89,6 @@ using ScenariosStartCallback = void(__fastcall*)(void* owner, void* event);
 using StringCtor = EngineString*(__fastcall*)(EngineString* value, const char* text);
 using StringDtor = void(__fastcall*)(EngineString* value);
 using FindChild = void*(__fastcall*)(void* element, const EngineString* name);
-using CastUIText = void*(__fastcall*)(void* element);
 using SetUIText = void(__fastcall*)(void* text, const EngineString* value,
                                     const TextUpdateOptions* options);
 using SetVisibility = void(__fastcall*)(void* element, bool visible,
@@ -123,6 +103,8 @@ using SetUiState = void(__fastcall*)(void* element, const EngineString* state,
 
 HMODULE g_module = nullptr;
 std::uintptr_t g_gameBase = 0;
+frostcompat::Profile g_profile{};
+frostcompat::Image g_gameImage{};
 MainMenuUpdate g_originalMainMenuUpdate = nullptr;
 MainMenuBindButtons g_originalMainMenuBindButtons = nullptr;
 MenuPanelCallback g_originalMenuPanelCallback = nullptr;
@@ -292,8 +274,8 @@ void* panelElement(void* panel, std::size_t elementOffset) {
 void* menuButton(void* panel, std::size_t buttonOffset) {
     void* button = panelElement(panel, buttonOffset);
     if (!button) return nullptr;
-    std::uintptr_t vtable = 0;
-    if (!safeRead(button, vtable) || vtable != g_gameBase + kUIButtonVtableRva) return nullptr;
+    if (!frostcompat::plausibleObjectVtable(
+            g_gameImage, button, g_profile.uiButtonVtable)) return nullptr;
     return button;
 }
 
@@ -302,9 +284,9 @@ void* multiplayerButton(void* panel) {
 }
 
 void* findElement(void* parent, const char* elementName) {
-    const auto stringCtor = reinterpret_cast<StringCtor>(g_gameBase + kStringCtorRva);
-    const auto stringDtor = reinterpret_cast<StringDtor>(g_gameBase + kStringDtorRva);
-    const auto findChild = reinterpret_cast<FindChild>(g_gameBase + kFindChildRva);
+    const auto stringCtor = reinterpret_cast<StringCtor>(g_gameBase + g_profile.stringCtor);
+    const auto stringDtor = reinterpret_cast<StringDtor>(g_gameBase + g_profile.stringDtor);
+    const auto findChild = reinterpret_cast<FindChild>(g_gameBase + g_profile.findChild);
 
     EngineString name{};
     stringCtor(&name, elementName);
@@ -314,16 +296,16 @@ void* findElement(void* parent, const char* elementName) {
 }
 
 void* findText(void* parent, const char* elementName) {
-    const auto castText = reinterpret_cast<CastUIText>(g_gameBase + kCastUITextRva);
-    void* element = findElement(parent, elementName);
-    return element ? castText(element) : nullptr;
+    // Named text nodes are already concrete UI elements. Avoid the game's
+    // generic RTTI cast helper: many builds contain indistinguishable copies.
+    return findElement(parent, elementName);
 }
 
 bool setText(void* textElement, const char* utf8Text) {
     if (!textElement) return false;
-    const auto stringCtor = reinterpret_cast<StringCtor>(g_gameBase + kStringCtorRva);
-    const auto stringDtor = reinterpret_cast<StringDtor>(g_gameBase + kStringDtorRva);
-    const auto setUiText = reinterpret_cast<SetUIText>(g_gameBase + kSetUITextRva);
+    const auto stringCtor = reinterpret_cast<StringCtor>(g_gameBase + g_profile.stringCtor);
+    const auto stringDtor = reinterpret_cast<StringDtor>(g_gameBase + g_profile.stringDtor);
+    const auto setUiText = reinterpret_cast<SetUIText>(g_gameBase + g_profile.setUiText);
 
     EngineString text{};
     stringCtor(&text, utf8Text);
@@ -343,7 +325,7 @@ bool configureMenuPanel(void* panel) {
     __try {
         if (void* button = multiplayerButton(panel)) {
             const auto setVisibility =
-                reinterpret_cast<SetVisibility>(g_gameBase + kSetVisibilityRva);
+                reinterpret_cast<SetVisibility>(g_gameBase + g_profile.setVisibility);
             void* summary = findText(button, "NEW_MAP_BOUGHT");
             if (!summary) summary = findText(button, "JUST_UNLOCKED");
             if (!summary) summary = findText(button, "STORY_UNLOCKED");
@@ -371,7 +353,7 @@ bool configureMenuPanel(void* panel) {
                                  titleTransform)) {
                         titleTransform.x += kInitialMultiplayerTitleOffset;
                         const auto setTransform = reinterpret_cast<SetUiTransform>(
-                            g_gameBase + kSetUiTransformRva);
+                            g_gameBase + g_profile.setUiTransform);
                         setTransform(title, &titleTransform);
                     }
                     g_lastConfiguredPanel.store(panel, std::memory_order_relaxed);
@@ -418,10 +400,10 @@ void* nextSibling(void* element) {
 
 void setUiState(void* element, const char* name, bool enabled = true) {
     EngineString state{};
-    reinterpret_cast<StringCtor>(g_gameBase + kStringCtorRva)(&state, name);
-    reinterpret_cast<SetUiState>(g_gameBase + kSetUiStateRva)(
+    reinterpret_cast<StringCtor>(g_gameBase + g_profile.stringCtor)(&state, name);
+    reinterpret_cast<SetUiState>(g_gameBase + g_profile.setUiState)(
         element, &state, enabled, 0.0f, 0, true, true, 0, nullptr);
-    reinterpret_cast<StringDtor>(g_gameBase + kStringDtorRva)(&state);
+    reinterpret_cast<StringDtor>(g_gameBase + g_profile.stringDtor)(&state);
 }
 
 struct ConnectionButtonState {
@@ -434,10 +416,9 @@ ConnectionButtonState g_connectionButtons[2];
 void restoreConnectionButtons() {
     __try {
         for (auto& saved : g_connectionButtons) {
-            std::uintptr_t vtable = 0;
-            if (saved.button && safeRead(saved.button, vtable) &&
-                vtable == g_gameBase + kUIButtonVtableRva) {
-                reinterpret_cast<SetButtonEnabled>(g_gameBase + kSetButtonEnabledRva)(
+            if (saved.button && frostcompat::plausibleObjectVtable(
+                    g_gameImage, saved.button, g_profile.uiButtonVtable)) {
+                reinterpret_cast<SetButtonEnabled>(g_gameBase + g_profile.setButtonEnabled)(
                     saved.button, saved.originallyEnabled, false);
                 setUiState(saved.button, "UNSELECTED");
                 setUiState(saved.button, "LOCKED", !saved.originallyEnabled);
@@ -451,9 +432,8 @@ void restoreConnectionButtons() {
 
 bool configureConnectionButton(void* panel, void* wrapper, int index) {
     void* button = findElement(wrapper, "SCENARIO_BUTTON");
-    std::uintptr_t vtable = 0;
-    if (!button || !safeRead(button, vtable) ||
-        vtable != g_gameBase + kUIButtonVtableRva) return false;
+    if (!button || !frostcompat::plausibleObjectVtable(
+            g_gameImage, button, g_profile.uiButtonVtable)) return false;
     auto& saved = g_connectionButtons[index];
     if (saved.button != button) {
         std::uint32_t flags = 0;
@@ -465,11 +445,11 @@ bool configureConnectionButton(void* panel, void* wrapper, int index) {
     // hiding DISABLED_TEXT does not change either. Use the same binding and
     // enable APIs as CreateScenarioRow (RVA 1A7AD20), with the intercepted
     // stock callback. BindButtonCallback deduplicates identical bindings.
-    reinterpret_cast<BindButtonCallback>(g_gameBase + kBindButtonCallbackRva)(
+    reinterpret_cast<BindButtonCallback>(g_gameBase + g_profile.bindButtonCallback)(
         button, panel,
-        reinterpret_cast<MenuPanelCallback>(g_gameBase + kScenarioRowCallbackRva),
+        reinterpret_cast<MenuPanelCallback>(g_gameBase + g_profile.scenarioRowCallback),
         0, static_cast<std::uintptr_t>(index), 1);
-    reinterpret_cast<SetButtonEnabled>(g_gameBase + kSetButtonEnabledRva)(
+    reinterpret_cast<SetButtonEnabled>(g_gameBase + g_profile.setButtonEnabled)(
         button, true, false);
 
     // Keep selection state entirely in the mod. Never select/unlock the real
@@ -497,7 +477,7 @@ bool configureConnectionPanel(void* panel) {
         void* firstWrapper = firstChild(selectionLayout);
         if (root && selectionLayout && firstWrapper) {
             const auto setVisibility =
-                reinterpret_cast<SetVisibility>(g_gameBase + kSetVisibilityRva);
+                reinterpret_cast<SetVisibility>(g_gameBase + g_profile.setVisibility);
 
             // ASCII remains stable when the localized build converts narrow text.
             constexpr char kConnectionHeader[] = "SELECT CONNECTION";
@@ -537,7 +517,7 @@ bool configureConnectionPanel(void* panel) {
             if (void* startButton =
                     panelElement(panel, kScenarioStartButtonOffset)) {
                 setText(findText(startButton, "TEXT"), kSelectTitle);
-                reinterpret_cast<SetButtonEnabled>(g_gameBase + kSetButtonEnabledRva)(
+                reinterpret_cast<SetButtonEnabled>(g_gameBase + g_profile.setButtonEnabled)(
                     startButton, g_selectedConnection.load(std::memory_order_acquire) >= 0,
                     false);
             }
@@ -614,7 +594,7 @@ int invokeResourceChange(void* economy, void* entry, int delta) {
     // context and the stock false option to the core ChangeResource routine.
     using ChangeResource = int(__fastcall*)(void*, void*, int, int);
     __try {
-        return reinterpret_cast<ChangeResource>(g_gameBase + 0x168E680)(
+        return reinterpret_cast<ChangeResource>(g_gameBase + g_profile.changeResource)(
             economy, entry, delta, 0);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -637,9 +617,10 @@ void advanceOverlayApply() {
         auto reader = [](std::uintptr_t address, void* destination, std::size_t size) {
             return safeCopyMemory(address, destination, size);
         };
-        const auto resolved = frostbridge::resources::readResolved(reader, g_gameBase);
+        const auto resolved = frostbridge::resources::readResolved(
+            reader, g_gameBase, g_profile.economy, g_profile.economyVtable);
         std::uintptr_t economy = 0;
-        if (resolved && safeCopyMemory(g_gameBase + frostbridge::resources::economyRva,
+        if (resolved && safeCopyMemory(g_gameBase + g_profile.economy,
                                        &economy, sizeof(economy)) && economy) {
             result = invokeResourceChange(reinterpret_cast<void*>(economy),
                 reinterpret_cast<void*>(resolved->entries[static_cast<std::size_t>(resource)]), delta);
@@ -648,6 +629,31 @@ void advanceOverlayApply() {
     g_overlayControl->applyResult = result;
     MemoryBarrier();
     InterlockedExchange(&g_overlayControl->applyResultSequence, sequence);
+}
+
+bool publishLocalCity() {
+    if (!g_overlayControl || g_overlayControl->signature != frostoverlay::magic ||
+        g_overlayControl->layoutVersion != frostoverlay::version) return false;
+    auto reader = [](std::uintptr_t address, void* destination, std::size_t size) {
+        return safeCopyMemory(address, destination, size);
+    };
+    const auto resources = frostbridge::resources::readSnapshot(
+        reader, g_gameBase, g_profile.economy, g_profile.economyVtable);
+    if (!resources) return false;
+    frostoverlay::Values values{};
+    values.item[0] = resources->coal;
+    values.item[1] = resources->wood;
+    values.item[2] = resources->steel;
+    values.item[3] = resources->steamCores;
+    values.item[4] = resources->rawFood;
+    values.item[5] = resources->foodRations;
+    frostoverlay::writeSnapshot(g_overlayControl->local, values);
+    const auto vitals = frostbridge::vitals::readSnapshot(
+        reader, g_gameBase, g_profile.hope, 0,
+        g_profile.discontent, 0);
+    InterlockedExchange(&g_overlayControl->localHope, vitals.hope);
+    InterlockedExchange(&g_overlayControl->localDiscontent, vitals.discontent);
+    return true;
 }
 
 void publishLocalPause(bool paused) {
@@ -662,18 +668,18 @@ void publishLocalPause(bool paused) {
 // Recovered from BUTTON_PAUSE callback RVA 1B1A8D0. This is the native
 // UserPause API, not synthetic input. Called only on the game window thread.
 bool nativeTimeState(std::uintptr_t& object, bool& paused, LONG64& timeMs) {
-    std::uintptr_t vtable = 0;
     unsigned char flag = 0;
     std::int64_t ticks = 0;
-    if (!safeCopyMemory(g_gameBase + 0x2B6A710, &object, sizeof(object)) || !object ||
-        !safeCopyMemory(object, &vtable, sizeof(vtable)) || vtable != g_gameBase + 0x1DFCB80 ||
+    if (!safeCopyMemory(g_gameBase + g_profile.timeObject, &object, sizeof(object)) || !object ||
+        !frostcompat::plausibleObjectVtable(g_gameImage,
+            reinterpret_cast<void*>(object), g_profile.timeVtable) ||
         !safeCopyMemory(object + 0xE0, &flag, sizeof(flag)) || flag > 1 ||
         !safeCopyMemory(object + 0xB0, &ticks, sizeof(ticks)) || ticks < 0) return false;
     paused = flag != 0;
     // Same scale used by the game's calendar conversion at RVA 11AE360.
     // 64-bit calendar milliseconds remain valid for cities longer than 24 days.
     int hourScale = 0;
-    if (!safeCopyMemory(g_gameBase + 0x2B70CC0, &hourScale, sizeof(hourScale)) ||
+    if (!safeCopyMemory(g_gameBase + g_profile.hourScale, &hourScale, sizeof(hourScale)) ||
         hourScale <= 0 || hourScale > 1000000) return false;
     timeMs = static_cast<LONG64>((ticks / 2147483648.0) * 3600000.0 / hourScale);
     return true;
@@ -682,10 +688,11 @@ bool nativeTimeState(std::uintptr_t& object, bool& paused, LONG64& timeMs) {
 // Timer reasons are pointer-identity tokens. This token belongs only to networking.
 const char g_networkPauseReason[] = "FrostBridgeNetworkPause";
 bool readTimerPause(std::uintptr_t& timer, bool& local, bool& network) {
-    std::uintptr_t vtable = 0, reasons = 0;
+    std::uintptr_t reasons = 0;
     int count = 0;
-    if (!safeCopyMemory(g_gameBase + 0x2B68510, &timer, sizeof(timer)) || !timer ||
-        !safeCopyMemory(timer, &vtable, sizeof(vtable)) || vtable != g_gameBase + 0x1D716F0 ||
+    if (!safeCopyMemory(g_gameBase + g_profile.timer, &timer, sizeof(timer)) || !timer ||
+        !frostcompat::plausibleObjectVtable(g_gameImage,
+            reinterpret_cast<void*>(timer), g_profile.timerVtable) ||
         !safeCopyMemory(timer + 0xB8, &reasons, sizeof(reasons)) ||
         !safeCopyMemory(timer + 0xC0, &count, sizeof(count)) || count < 0 || count > 128) return false;
     local = network = false;
@@ -704,7 +711,7 @@ bool applyNativePause(bool pause) {
     if (!readTimerPause(timer, local, network)) return false;
     if (network == pause) return true;
     using TimerReason = void(__fastcall*)(void*, const void*);
-    const auto rva = pause ? 0xF6C530 : 0xF6CA80;
+    const auto rva = pause ? g_profile.pauseAddReason : g_profile.pauseRemoveReason;
     constexpr unsigned char expected[]{0x48,0x89,0x5C,0x24,0x18};
     unsigned char code[sizeof(expected)]{};
     if (!safeCopyMemory(g_gameBase + rva, code, sizeof(code)) ||
@@ -727,7 +734,7 @@ int nativeSpeed() {
     float current = 0, modes[3]{};
     if (!readTimerPause(timer, local, network) ||
         !safeCopyMemory(timer + 0xD0, &current, sizeof(current)) ||
-        !safeCopyMemory(g_gameBase + 0x2B70CB4, modes, sizeof(modes))) return -1;
+        !safeCopyMemory(g_gameBase + g_profile.speedModes, modes, sizeof(modes))) return -1;
     for (int i = 0; i < 3; ++i)
         if (modes[i] > 0 && modes[i] <= 1000 && current == modes[i]) return i;
     return -1;
@@ -741,11 +748,11 @@ bool applyNativeSpeed(int mode) {
     if (!nativeTimeState(object, paused, time)) return false;
     constexpr unsigned char expected[]{0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x20};
     unsigned char code[sizeof(expected)]{};
-    if (!safeCopyMemory(g_gameBase + 0x11BD080, code, sizeof(code)) ||
+    if (!safeCopyMemory(g_gameBase + g_profile.setSpeed, code, sizeof(code)) ||
         std::memcmp(code, expected, sizeof(code))) return false;
     __try {
         using SetSpeed = void(__fastcall*)(void*, int);
-        reinterpret_cast<SetSpeed>(g_gameBase + 0x11BD080)(reinterpret_cast<void*>(object), mode);
+        reinterpret_cast<SetSpeed>(g_gameBase + g_profile.setSpeed)(reinterpret_cast<void*>(object), mode);
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     return true; // the engine publishes and applies the speed event asynchronously
 }
@@ -799,9 +806,11 @@ void advanceSessionControl() {
         // Resource objects exist during deserialization, before the city is ready.
         // IsLoadingScreenActive (native predicate at RVA F283C0) reads this byte.
         unsigned char loadingScreen = 1;
-        const bool loaded = safeCopyMemory(g_gameBase + 0x2A602DD,
+        const bool loaded = safeCopyMemory(g_gameBase + g_profile.loadingFlag,
             &loadingScreen, sizeof(loadingScreen)) && !loadingScreen &&
-            frostbridge::resources::readResolved(reader, g_gameBase).has_value();
+            frostbridge::resources::readResolved(reader, g_gameBase,
+                g_profile.economy, g_profile.economyVtable).has_value();
+        if (loaded) publishLocalCity();
         if (loaded != g_sessionLoaded) {
             g_sessionLoaded = loaded;
             justLoaded = loaded;
@@ -1635,6 +1644,7 @@ void __fastcall scenariosStartCallbackHook(void* owner, void* event) {
 }
 
 void* locateLivePanel(std::uintptr_t vtableRva, std::size_t requiredElementOffset) {
+    if (!vtableRva) return nullptr;
     const std::uintptr_t expectedVtable = g_gameBase + vtableRva;
     SYSTEM_INFO info{};
     GetSystemInfo(&info);
@@ -1750,7 +1760,7 @@ void advanceEndlessLaunch() {
                 // showing it again retains our labels and hidden rows. Native
                 // SetView(0) clears/recreates scenario rows and localized labels.
                 using SetScenarioView = void(__fastcall*)(void*, int);
-                reinterpret_cast<SetScenarioView>(g_gameBase + 0x1A79390)(scenarioPanel, 0);
+                reinterpret_cast<SetScenarioView>(g_gameBase + g_profile.setScenarioView)(scenarioPanel, 0);
                 return;
             }
             if (GetTickCount64() > g_launchDeadline) {
@@ -1854,14 +1864,14 @@ void advanceEndlessLaunch() {
             void* root = panelElement(g_endlessSelection, kPanelRootOffset);
             void* layout = root ? findElement(root, "MODES_LAYOUT") : nullptr;
             void* button = layout ? firstChild(layout) : nullptr;
-            std::uintptr_t vtable = 0;
-            if (!button || !safeRead(button, vtable) || vtable != g_gameBase + kUIButtonVtableRva) return;
+            if (!button || !frostcompat::plausibleObjectVtable(
+                    g_gameImage, button, g_profile.uiButtonVtable)) return;
             // Use the real first mode button and native entitlement checks.
             alignas(8) unsigned char event[0x20]{};
             *reinterpret_cast<void***>(event + 8) = &button;
             g_launchStage = 2;
             g_mapSelectionIssued = false;
-            reinterpret_cast<MenuPanelCallback>(g_gameBase + 0x1A879C0)(g_endlessSelection, event);
+            reinterpret_cast<MenuPanelCallback>(g_gameBase + g_profile.selectEndlessMode)(g_endlessSelection, event);
             logLine(L"Endless launch: first native mode selected.");
         } else if (g_launchStage == 2 && g_endlessConfig) {
             auto* panel = static_cast<unsigned char*>(g_endlessConfig);
@@ -1883,7 +1893,7 @@ void advanceEndlessLaunch() {
                 // that exact index over the network instead of guessing again.
                 g_selectedMapIndex = requestedMap >= 0 ? requestedMap : g_nextMapIndex++;
                 using SelectMap = void(__fastcall*)(void*, int);
-                reinterpret_cast<SelectMap>(g_gameBase + 0x1A8B880)(
+                reinterpret_cast<SelectMap>(g_gameBase + g_profile.selectMap)(
                     g_endlessConfig, g_selectedMapIndex);
                 g_mapSelectionIssued = true;
                 return; // let the native panel refresh Start enabled state
@@ -1961,9 +1971,9 @@ void advanceSaveControl() {
     const auto valid=frostsave::slotName(name);
     LONG result=-1;
     if(valid && *valid==name && g_saveControl->role) {
-        void* owner=reinterpret_cast<void*>(g_gameBase+0x2B68120);
-        std::uintptr_t vtable=0;
-        if(safeRead(owner,vtable) && vtable==g_gameBase+0x1DF9AE0) {
+        void* owner=reinterpret_cast<void*>(g_gameBase+g_profile.saveOwner);
+        if(frostcompat::plausibleObjectVtable(
+                g_gameImage, owner, g_profile.saveOwnerVtable)) {
             if(g_saveControl->commandOperation==frostsave::save && g_sessionControl && g_sessionControl->gameLoaded)
                 result=g_originalSave(owner,name,false,false)?1:-1;
             else if(g_saveControl->commandOperation==frostsave::load) {
@@ -1978,9 +1988,9 @@ void advanceSaveControl() {
 bool installSaveHooks() {
     constexpr unsigned char saveBytes[]{0x40,0x57,0x48,0x83,0xec,0x40,0x48,0xc7,0x44,0x24,0x20,0xfe,0xff,0xff,0xff};
     constexpr unsigned char loadBytes[]{0x40,0x57,0x48,0x83,0xec,0x30,0x48,0xc7,0x44,0x24,0x20,0xfe,0xff,0xff,0xff};
-    if(!g_saveHook.install(reinterpret_cast<void*>(g_gameBase+0x11B5F80),reinterpret_cast<void*>(saveRequestHook),saveBytes,sizeof(saveBytes))) return false;
+    if(!g_saveHook.install(reinterpret_cast<void*>(g_gameBase+g_profile.nativeSave),reinterpret_cast<void*>(saveRequestHook),saveBytes,sizeof(saveBytes))) return false;
     g_originalSave=g_saveHook.original<NativeSave>();
-    if(!g_loadHook.install(reinterpret_cast<void*>(g_gameBase+0x11B5E30),reinterpret_cast<void*>(loadRequestHook),loadBytes,sizeof(loadBytes))) return false;
+    if(!g_loadHook.install(reinterpret_cast<void*>(g_gameBase+g_profile.nativeLoad),reinterpret_cast<void*>(loadRequestHook),loadBytes,sizeof(loadBytes))) return false;
     g_originalLoad=g_loadHook.original<NativeLoad>();
     HANDLE mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(frostsave::Control),frostsave::name(GetCurrentProcessId()).c_str());
     g_saveMapping=mapping;
@@ -2040,25 +2050,25 @@ bool installHooks() {
     constexpr unsigned char prologue[] = {
         0x48,0x8B,0xC4,0x55,0x41,0x54,0x41,0x55,
         0x41,0x56,0x41,0x57,0x48,0x8D,0x68,0xA1};
-    if (!g_endlessBuildHook.install(reinterpret_cast<void*>(g_gameBase + 0x1A871E0),
+    if (!g_endlessBuildHook.install(reinterpret_cast<void*>(g_gameBase + g_profile.endlessBuild),
             reinterpret_cast<void*>(endlessBuildHook), prologue, sizeof(prologue))) return false;
     g_originalEndlessBuild = g_endlessBuildHook.original<MainMenuUpdate>();
-    if (!g_endlessShowHook.install(reinterpret_cast<void*>(g_gameBase + 0x1A89900),
+    if (!g_endlessShowHook.install(reinterpret_cast<void*>(g_gameBase + g_profile.endlessShow),
             reinterpret_cast<void*>(endlessShowHook), prologue, sizeof(prologue))) return false;
     g_originalEndlessShow = g_endlessShowHook.original<MainMenuUpdate>();
-    if (!g_endlessStartHook.install(reinterpret_cast<void*>(g_gameBase + 0x1A8ADE0),
+    if (!g_endlessStartHook.install(reinterpret_cast<void*>(g_gameBase + g_profile.endlessStart),
             reinterpret_cast<void*>(endlessStartHook), prologue, sizeof(prologue))) return false;
     g_originalEndlessStart = g_endlessStartHook.original<MenuPanelCallback>();
-    auto* updateTarget = reinterpret_cast<void*>(g_gameBase + kMainMenuUpdateRva);
-    auto* bindButtonsTarget = reinterpret_cast<void*>(g_gameBase + kMainMenuBindButtonsRva);
-    auto* callbackTarget = reinterpret_cast<void*>(g_gameBase + kMenuPanelCallbackRva);
+    auto* updateTarget = reinterpret_cast<void*>(g_gameBase + g_profile.mainMenuUpdate);
+    auto* bindButtonsTarget = reinterpret_cast<void*>(g_gameBase + g_profile.mainMenuBindButtons);
+    auto* callbackTarget = reinterpret_cast<void*>(g_gameBase + g_profile.menuPanelCallback);
     auto* scenariosUpdateTarget =
-        reinterpret_cast<void*>(g_gameBase + kScenariosPanelUpdateRva);
+        reinterpret_cast<void*>(g_gameBase + g_profile.scenariosPanelUpdate);
     auto* scenariosStartTarget =
-        reinterpret_cast<void*>(g_gameBase + kScenariosStartCallbackRva);
+        reinterpret_cast<void*>(g_gameBase + g_profile.scenariosStartCallback);
 
     if (!g_scenarioRowHook.install(
-            reinterpret_cast<void*>(g_gameBase + kScenarioRowCallbackRva),
+            reinterpret_cast<void*>(g_gameBase + g_profile.scenarioRowCallback),
             reinterpret_cast<void*>(scenarioRowCallbackHook),
             kExpectedScenarioRowPrologue, sizeof(kExpectedScenarioRowPrologue))) {
         logLine(L"Scenario-row callback signature mismatch; unsupported build.");
@@ -2120,6 +2130,21 @@ DWORD WINAPI workerThread(void*) {
         logLine(L"Frostpunk.exe module was not found.");
         return 1;
     }
+    std::string compatibilityError;
+    if (!frostcompat::resolve(g_gameBase, g_profile, compatibilityError) ||
+        !frostcompat::inspectImage(g_gameBase, g_gameImage)) {
+        wchar_t detail[512]{};
+        MultiByteToWideChar(CP_UTF8, 0, compatibilityError.c_str(), -1,
+                            detail, static_cast<int>(std::size(detail)));
+        wchar_t message[640]{};
+        _snwprintf_s(message, _TRUNCATE,
+                     L"Compatibility scan rejected this Frostpunk build: %s", detail);
+        logLine(message);
+        return 2;
+    }
+    logLine(g_profile.verified161
+        ? L"Compatibility scan selected the verified Frostpunk 1.6.1 profile."
+        : L"Compatibility scan resolved this Frostpunk build from code signatures.");
     if (!installHooks()) return 2;
     const auto overlayName = frostoverlay::name(GetCurrentProcessId());
     g_overlayMapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
@@ -2198,17 +2223,16 @@ DWORD WINAPI workerThread(void*) {
         // Overlay timers run on their own UI thread; scanning a missing menu
         // panel must never delay the in-city Multiplayer button.
         if (!g_lastConfiguredPanel.load(std::memory_order_acquire)) {
-            if (void* panel = locateLivePanel(kMainMenuVtableRva,
+            if (void* panel = locateLivePanel(g_profile.mainMenuVtable,
                                               kMultiplayerButtonOffset)) {
                 configureMenuPanel(panel);
             }
         }
         if (g_multiplayerMode.load(std::memory_order_acquire)) {
             void* panel = g_connectionPanel.load(std::memory_order_acquire);
-            std::uintptr_t vtable = 0;
-            if (!panel || !safeRead(panel, vtable) ||
-                vtable != g_gameBase + kScenariosPanelVtableRva) {
-                panel = locateLivePanel(kScenariosPanelVtableRva, kPanelRootOffset);
+            if (!panel || !frostcompat::plausibleObjectVtable(
+                    g_gameImage, panel, g_profile.scenariosPanelVtable)) {
+                panel = locateLivePanel(g_profile.scenariosPanelVtable, kPanelRootOffset);
             }
             // Some late menu transitions repopulate the stock scenario entries
             // after the panel's update callback. Reapply the lightweight view

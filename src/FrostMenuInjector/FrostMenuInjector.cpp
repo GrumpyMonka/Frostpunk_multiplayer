@@ -258,13 +258,15 @@ int wmain(int argc, wchar_t** argv) {
         if (!process) fail("OpenProcess failed: " + win32Error(GetLastError()));
 
         const auto imagePath = processImagePath(process.value);
-        const std::string actualSha256 = sha256(imagePath);
-        if (actualSha256 != kExpectedSha256) {
-            fail("Unsupported Frostpunk.exe. SHA-256 is " + actualSha256 +
-                 "; this mod only supports " + kExpectedSha256 + ".");
+        DWORD binaryType = 0;
+        if (_wcsicmp(imagePath.filename().c_str(), L"Frostpunk.exe") != 0 ||
+            !GetBinaryTypeW(imagePath.c_str(), &binaryType) ||
+            binaryType != SCS_64BIT_BINARY) {
+            fail("The target is not a valid 64-bit Frostpunk.exe.");
         }
 
-        std::wcout << L"Verified Frostpunk build: " << imagePath << L"\n";
+        std::wcout << L"Frostpunk build accepted for runtime signature scan: "
+                   << imagePath << L"\n";
         injectLibrary(processId, process.value, dllPath);
         std::cout << "FrostMenuMod.dll loaded into PID " << processId << ".\n";
         std::cout << "Return to the main menu and look for the MULTIPLAYER item.\n";

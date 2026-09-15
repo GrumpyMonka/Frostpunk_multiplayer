@@ -16,6 +16,9 @@ folder, and keep the included EXE and DLL files together. Run
 `FrostpunkMultiplayerLauncher.exe`; it starts Frostpunk and loads the mod.
 
 Do not copy the mod files into the Frostpunk installation directory.
+In Frostpunk's display settings, use **Windowed**, not Fullscreen: the custom
+TRADE and CHAT/SAVE overlay does not work in Fullscreen. Sandboxie and the
+same-PC two-copy test helpers are not part of the player release.
 
 ## Connect through Steam
 
@@ -30,8 +33,11 @@ chat and synchronized multiplayer saves. Pause and game speed are shared.
 
 ## Compatibility
 
-The supported game is Frostpunk 1.6.1 with SHA-256
-`719c6e016bcdb1021a6401b1624aebdcfb03c6782a763d2fbd8c2805f9dae9d4`.
+Frostpunk 1.6.1 and 1.6.2 are supported. The launcher does not reject a game
+because its whole-file hash differs; the injected mod resolves and validates
+the required Liquid Engine functions from masked code signatures at runtime.
+Unknown builds fail closed with the missing signature named in
+`FrostMenuMod.log`.
 Every player needs a separate Steam account and a separate Frostpunk install.
 Steam AppID 480 is used for the test transport.
 
@@ -40,7 +46,9 @@ For the downloaded package, see [`packaging/README.txt`](packaging/README.txt).
 
 ## Development
 
-The project is tied to the verified executable build above. Reverse-engineering
-notes, protocol details and native layout research are kept under `notes/`.
-Build scripts are under `scripts/`. The project does not ship Frostpunk assets,
-Steam SDK files or game data.
+The known builds are covered by an offline compatibility test and runtime
+signature validation. Reverse-engineering notes, protocol details and native
+layout research are kept under `notes/`.
+Build scripts are under `scripts/`. The player ZIP does not ship Frostpunk
+assets or game data; it includes a Valve-signed Steamworks redistributable for
+the network bridge.

@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "../OverlayControl.h"
 
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "shell32.lib")
@@ -292,14 +293,37 @@ void injectLibrary(DWORD processId, HANDLE process,
     if (!remoteModuleLoaded(processId, dllPath)) {
         fail("FrostMenuMod.dll did not appear in the Frostpunk process.");
     }
+    const std::wstring mappingName = frostoverlay::name(processId);
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        Handle mapping(OpenFileMappingW(FILE_MAP_READ, FALSE, mappingName.c_str()));
+        if (mapping) {
+            auto* control = static_cast<frostoverlay::Control*>(MapViewOfFile(
+                mapping.value, FILE_MAP_READ, 0, 0, sizeof(frostoverlay::Control)));
+            if (control) {
+                const bool ready = control->signature == frostoverlay::magic &&
+                    control->layoutVersion == frostoverlay::version &&
+                    InterlockedCompareExchange(&control->modReady, 0, 0) != 0;
+                UnmapViewOfFile(control);
+                if (ready) return;
+            }
+        }
+        Sleep(50);
+    }
+    fail("FrostMenuMod.dll could not resolve this game build. Open FrostMenuMod.log "
+         "next to the launcher and send its compatibility-scan error to the developer.");
 }
 
 void verifyBuild(const std::filesystem::path& gamePath) {
-    const std::string actual = sha256(gamePath);
-    if (actual != kExpectedSha256) {
-        fail("Unsupported Frostpunk.exe. SHA-256 is " + actual +
-             "; expected " + kExpectedSha256 + ".");
-    }
+    if (_wcsicmp(gamePath.filename().c_str(), kProcessName) != 0)
+        fail("The selected executable must be named Frostpunk.exe.");
+    DWORD binaryType = 0;
+    if (!GetBinaryTypeW(gamePath.c_str(), &binaryType) ||
+        binaryType != SCS_64BIT_BINARY)
+        fail("The selected Frostpunk.exe is not a valid 64-bit Windows executable.");
+    // Exact compatibility is checked after injection from stable masked code
+    // signatures. A whole-file hash is intentionally not used: storefront
+    // signatures and distribution wrappers may change it without changing the
+    // Liquid Engine functions used by the mod.
 }
 
 void launchOrAttach(const std::filesystem::path& dllPath, bool newInstance,

@@ -336,6 +336,24 @@ public:
         InterlockedExchange(&control_->localHope, city.hope);
         InterlockedExchange(&control_->localDiscontent, city.discontent);
     }
+    std::optional<CitySnapshotPayload> localSnapshot() const {
+        if (!control_ || !InterlockedCompareExchange(&control_->modReady, 0, 0))
+            return std::nullopt;
+        frostoverlay::Values values{};
+        if (!frostoverlay::readSnapshot(control_->local, values)) return std::nullopt;
+        CitySnapshotPayload city{};
+        city.coal = values.item[0];
+        city.wood = values.item[1];
+        city.steel = values.item[2];
+        city.steamCores = values.item[3];
+        city.rawFood = values.item[4];
+        city.foodRations = values.item[5];
+        city.hope = InterlockedCompareExchange(&control_->localHope, 0, 0);
+        city.discontent = InterlockedCompareExchange(&control_->localDiscontent, 0, 0);
+        city.population = -1;
+        city.temperature = -1;
+        return city;
+    }
     void peer(const CitySnapshotPayload& city) {
         if (!control_) return;
         write(&control_->peer, city);
@@ -532,10 +550,17 @@ private:
 class SteamApi {
 public:
     explicit SteamApi(const std::filesystem::path& directory) {
-        const auto dllPath = directory / L"steam_api64.dll";
-        module_ = LoadLibraryW(dllPath.c_str());
+        // A local two-account test may use a non-Steam build of Frostpunk whose
+        // steam_api64.dll belongs to an emulator. Keep the game's DLL untouched:
+        // the bridge can use a genuine Valve redistributable under a private name.
+        const auto bridgeDllPath = directory / L"FrostBridgeSteamApi64.dll";
+        dllPath_ = std::filesystem::exists(bridgeDllPath)
+            ? bridgeDllPath
+            : directory / L"steam_api64.dll";
+        module_ = LoadLibraryW(dllPath_.c_str());
         if (!module_) {
-            fail("steam_api64.dll is missing next to FrostBridgeNet.exe.");
+            fail("Steam API is missing. Install the official Steam release or place "
+                 "FrostBridgeSteamApi64.dll next to FrostBridgeNet.exe.");
         }
 
         init_ = load<Init>("SteamAPI_Init");
@@ -554,8 +579,17 @@ public:
         close_ = load<Close>("SteamAPI_ISteamNetworking_CloseP2PSessionWithUser");
         allowRelay_ = load<AllowRelay>("SteamAPI_ISteamNetworking_AllowP2PPacketRelay");
 
-        if (!init_()) {
-            fail("SteamAPI_Init failed. Start Steam and verify steam_appid.txt contains 480.");
+        // A freshly started or sandboxed Steam client can expose its IPC endpoint
+        // a moment after the game window appears. Treat that as a transient state
+        // instead of making the player close and reopen the connection panel.
+        bool steamReady = false;
+        for (int attempt = 0; attempt < 32 && !steamReady; ++attempt) {
+            steamReady = init_();
+            if (!steamReady) Sleep(250);
+        }
+        if (!steamReady) {
+            fail("SteamAPI_Init failed after 8 seconds. Make sure the Steam client for "
+                 "this game instance is logged in and steam_appid.txt contains 480.");
         }
         initialized_ = true;
         user_ = steamUser_();
@@ -576,6 +610,7 @@ public:
 
     std::uint64_t localSteamId() const { return getSteamId_(user_); }
     const char* personaName() const { return getPersonaName_(friends_); }
+    const std::filesystem::path& dllPath() const { return dllPath_; }
     void runCallbacks() const { runCallbacks_(); }
     bool accept(std::uint64_t peer) const { return accept_(networking_, peer); }
     bool close(std::uint64_t peer) const { return close_(networking_, peer); }
@@ -620,6 +655,7 @@ private:
     }
 
     HMODULE module_ = nullptr;
+    std::filesystem::path dllPath_;
     bool initialized_ = false;
     void* user_ = nullptr;
     void* friends_ = nullptr;
@@ -1876,11 +1912,14 @@ private:
                 nextSessionState = now + std::chrono::milliseconds(25);
             }
             if (connected_ && watchFrostpunk_ && now >= nextCityRead) {
-                if (const auto city = readLocalCity(frostpunkProcessId_)) {
+                auto city = overlay_.localSnapshot();
+                // Compatibility fallback for the original verified build while
+                // an older injected DLL is still starting.
+                if (!city) city = readLocalCity(frostpunkProcessId_);
+                if (city) {
                     {
                         sendPacket(makePacket(MessageType::citySnapshot, ++sequence_, local_,
                                               *city), false);
-                        overlay_.local(*city);
                         lastLocalCity_ = *city;
                     }
                     frostpunkMissingReported_ = false;
@@ -2006,6 +2045,16 @@ private:
                 steam = std::make_unique<SteamApi>(executableDirectory());
                 const auto peer = parseSteamId(std::wstring(options.address.begin(), options.address.end()));
                 if (peer == steam->localSteamId()) fail("Peer SteamID64 cannot be your own SteamID64.");
+                const std::string persona = steam->personaName() ? steam->personaName() : "unknown";
+                logger("[steam] signed in as " + persona + " (" +
+                       std::to_string(steam->localSteamId()) + "); peer " +
+                       std::to_string(peer));
+                logger("[steam] API: " + steam->dllPath().filename().string());
+                if (persona == "Goldberg") {
+                    fail("This folder uses an emulated Steam API (Goldberg), so real Steam P2P "
+                         "cannot connect. Use the official Steam release and the "
+                         "Valve-signed Steam API included with the player ZIP.");
+                }
                 transport = std::make_unique<SteamTransport>(*steam, peer);
             } else if (options.host) {
                 transport = LanTransport::host(options.port, &cancelled_, logger);

@@ -21,8 +21,8 @@ try {
   $view.Write(0,[uint32]0x31534246); $view.Write(4,[uint32]4); $view.Write(8,[int]1)
   $view.Write(12,[int]1); $view.Write(16,[int]0)
   $maps+=,$map; $views+=,$view
-  $launch=[IO.MemoryMappedFiles.MemoryMappedFile]::CreateNew("Local\FrostBridgeLaunchV3-$id",16)
-  $launchView=$launch.CreateViewAccessor(); $launchView.Write(0,[uint32]0x324C4246); $launchView.Write(4,[uint32]4); $launchView.Write(8,[int]1); $launchView.Write(12,[int]-1)
+  $launch=[IO.MemoryMappedFiles.MemoryMappedFile]::CreateNew("Local\FrostBridgeLaunchV5-$id",88)
+  $launchView=$launch.CreateViewAccessor(); $launchView.Write(0,[uint32]0x324C4246); $launchView.Write(4,[uint32]5); $launchView.Write(8,[int]1); $launchView.Write(12,[int]-1)
   $launchMaps+=,$launch; $launchViews+=,$launchView
  }
  $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
@@ -68,6 +68,8 @@ try {
  $beforeHost=$views[0].ReadInt32(36); $beforeGuest=$views[1].ReadInt32(36)
  $hostProcess.StandardInput.WriteLine('start'); $hostProcess.StandardInput.Flush()
  Wait-Until { $launchViews[0].ReadInt32(8) -eq 2 } 'host map preparation'
+ $launchViews[0].Write(16,[int]4); $launchViews[0].Write(20,[int]0)
+ foreach($i in 0..3) { $launchViews[0].Write(24+4*$i,[int]3) }
  $launchViews[0].Write(12,[int]2); $launchViews[0].Write(8,[int]3)
  Wait-Until { $launchViews[1].ReadInt32(8) -eq 2 -and $launchViews[1].ReadInt32(12) -eq 2 } 'client receives host map'
  $launchViews[1].Write(12,[int]2); $launchViews[1].Write(8,[int]3)

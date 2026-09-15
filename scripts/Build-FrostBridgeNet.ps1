@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $source = Join-Path $projectRoot 'src\FrostBridgeNet\FrostBridgeNet.cpp'
 $uiSource = Join-Path $projectRoot 'src\FrostConnectionUI\FrostConnectionUI.cpp'
+$resourceSource = Join-Path $projectRoot 'src\FrostBridgeNet\FrostBridgeNet.rc'
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $projectRoot 'bin'
 }
@@ -32,10 +33,14 @@ if (-not (Test-Path -LiteralPath $vcVars -PathType Leaf)) {
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 $quotedVcVars = '"' + $vcVars + '"'
 $quotedSource = '"' + $source + '"'
+$quotedResourceSource = '"' + $resourceSource + '"'
+$quotedResourceOutput = '"' + (Join-Path $outputDirectory 'FrostBridgeNet.res') + '"'
 $quotedOutput = '"/Fe:' + (Join-Path $outputDirectory 'FrostBridgeNet.exe') + '"'
 $quotedUiSource = '"' + $uiSource + '"'
 $quotedObjectDirectory = '"/Fo:' + $outputDirectory + '\\"'
-$command = "$quotedVcVars && cl.exe /nologo /std:c++20 /EHsc /W4 /O2 /MT /utf-8 $quotedSource $quotedUiSource $quotedOutput $quotedObjectDirectory ws2_32.lib user32.lib gdi32.lib shell32.lib"
+$common = '/nologo /std:c++20 /EHsc /W4 /O2 /MT /utf-8 /GS /guard:cf /sdl'
+$linkHardening = '/DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /guard:cf /CETCOMPAT /INCREMENTAL:NO /OPT:REF /OPT:ICF'
+$command = "$quotedVcVars && rc.exe /nologo /c65001 /fo $quotedResourceOutput $quotedResourceSource && cl.exe $common $quotedSource $quotedUiSource $quotedResourceOutput $quotedOutput $quotedObjectDirectory ws2_32.lib user32.lib gdi32.lib shell32.lib /link $linkHardening"
 
 & cmd.exe /d /s /c $command
 if ($LASTEXITCODE -ne 0) {

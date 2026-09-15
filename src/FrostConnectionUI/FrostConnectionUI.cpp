@@ -93,6 +93,7 @@ void pumpOutput() {
     if(!g_session) return;
     for(const auto& line : g_session->takeOutput()) {
             bool show=line.rfind("[you] ",0)==0 || line.rfind("[save]",0)==0 || line.rfind("[trade]",0)==0 ||
+                line.rfind("[steam]",0)==0 ||
                 line.rfind("[game]",0)==0 || line.rfind("error:",0)==0 ||
                 line.rfind("[connection]",0)==0;
             if(line=="[role] host" || line=="[role] client") {

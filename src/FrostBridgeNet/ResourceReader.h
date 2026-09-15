@@ -58,10 +58,13 @@ std::optional<std::string> text(Reader& read, std::uintptr_t address) {
 // Reader has signature bool(uintptr_t address, void* destination, size_t bytes).
 // No game writes, amount-based guesses, or cached pointers/indices across ticks.
 template<class Reader>
-std::optional<Resolved> readResolved(Reader read, std::uintptr_t moduleBase) {
-    const auto economy = value<std::uintptr_t>(read, moduleBase + economyRva);
+std::optional<Resolved> readResolved(Reader read, std::uintptr_t moduleBase,
+                                     std::uintptr_t economyRvaValue = economyRva,
+                                     std::uintptr_t economyVtableRvaValue = economyVtableRva) {
+    const auto economy = value<std::uintptr_t>(read, moduleBase + economyRvaValue);
     if (!economy || !pointer(*economy)) return std::nullopt;
-    if (value<std::uintptr_t>(read, *economy) != moduleBase + economyVtableRva)
+    if (economyVtableRvaValue &&
+        value<std::uintptr_t>(read, *economy) != moduleBase + economyVtableRvaValue)
         return std::nullopt;
     const auto records = value<std::uintptr_t>(read, *economy + recordsOffset);
     const auto count = value<std::uint32_t>(read, *economy + countOffset);
@@ -102,7 +105,7 @@ std::optional<Resolved> readResolved(Reader read, std::uintptr_t moduleBase) {
             return std::nullopt;
     }
     // A loading/unloading city must not publish partially resolved/old data.
-    if (value<std::uintptr_t>(read, moduleBase + economyRva) != economy ||
+    if (value<std::uintptr_t>(read, moduleBase + economyRvaValue) != economy ||
         value<std::uintptr_t>(read, *economy + recordsOffset) != records ||
         value<std::uint32_t>(read, *economy + countOffset) != count)
         return std::nullopt;
@@ -113,8 +116,11 @@ std::optional<Resolved> readResolved(Reader read, std::uintptr_t moduleBase) {
 }
 
 template<class Reader>
-std::optional<Snapshot> readSnapshot(Reader read, std::uintptr_t moduleBase) {
-    const auto resolved = readResolved(std::move(read), moduleBase);
+std::optional<Snapshot> readSnapshot(Reader read, std::uintptr_t moduleBase,
+                                     std::uintptr_t economyRvaValue = economyRva,
+                                     std::uintptr_t economyVtableRvaValue = economyVtableRva) {
+    const auto resolved = readResolved(std::move(read), moduleBase,
+                                       economyRvaValue, economyVtableRvaValue);
     return resolved ? std::optional<Snapshot>(resolved->snapshot) : std::nullopt;
 }
 

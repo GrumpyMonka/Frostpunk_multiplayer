@@ -6,13 +6,17 @@ the same launch settings automatically.
 
 ## Quick start
 
-1. Install Frostpunk 1.6.1 and Steam.
+1. Install Frostpunk 1.6.1 or 1.6.2 and Steam. Each player needs their own
+   Steam account and game installation.
 2. Extract the release folder and keep every included file together.
-3. Run `FrostpunkMultiplayerLauncher.exe` for each player.
-4. In Frostpunk, open **Multiplayer → Steam**.
-5. Enter the other player's 17-digit SteamID64 on both sides and click
+3. Set Frostpunk to **Windowed** display mode, not Fullscreen. The custom
+   TRADE and CHAT/SAVE overlay does not work in Fullscreen.
+4. Run `FrostpunkMultiplayerLauncher.exe` for each player. Sandboxie and a
+   second game instance on one PC are not needed for normal play.
+5. In Frostpunk, open **Multiplayer → Steam**.
+6. Enter the other player's 17-digit SteamID64 on both sides and click
    **Connect**. The first click determines the host.
-6. The host selects **Endless** or **Story Scenario**, chooses a map and sets
+7. The host selects **Endless** or **Story Scenario**, chooses a map and sets
    the difficulty. The client starts the same selection automatically.
 
 ## In-game tools
@@ -30,6 +34,8 @@ continuing the session.
 
 ## Compatibility
 
-The supported executable is Frostpunk 1.6.1 with SHA-256
-`719c6e016bcdb1021a6401b1624aebdcfb03c6782a763d2fbd8c2805f9dae9d4`.
+Frostpunk 1.6.1 and 1.6.2 are supported. Compatibility is checked from the
+game's engine code at startup instead of requiring one whole-file SHA-256.
 This is a two-player community test build. Frostpunk and Steam are not included.
+The release ZIP includes a Valve-signed Steamworks redistributable for the
+network bridge but no Frostpunk files or Sandboxie test helpers.
