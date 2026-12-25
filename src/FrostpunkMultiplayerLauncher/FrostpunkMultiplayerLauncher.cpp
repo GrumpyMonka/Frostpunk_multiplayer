@@ -302,7 +302,7 @@ void injectLibrary(DWORD processId, HANDLE process,
             if (control) {
                 const bool ready = control->signature == frostoverlay::magic &&
                     control->layoutVersion == frostoverlay::version &&
-                    InterlockedCompareExchange(&control->modReady, 0, 0) != 0;
+                    ReadAcquire(&control->modReady) != 0;
                 UnmapViewOfFile(control);
                 if (ready) return;
             }

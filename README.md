@@ -9,11 +9,39 @@ the client receives the same selection and starts automatically.
 > This is an experimental two-player community test build. Frostpunk and Steam
 > are not included.
 
-## Download and install
+## Steam 1.6.2 · Windows build 20303936
 
-Download the latest ZIP from the repository's Releases page, extract it as one
-folder, and keep the included EXE and DLL files together. Run
-`FrostpunkMultiplayerLauncher.exe`; it starts Frostpunk and loads the mod.
+This unofficial fork of [Fitchers/Frostpunk_multiplayer](https://github.com/Fitchers/Frostpunk_multiplayer)
+adds a main menu profile for the October 20, 2025 Steam build and fixes a
+launcher crash when checking the read-only status flag. Unknown builds
+still have to pass the compatibility checks.
+
+Tested on one PC with the installed Steam game. The compatibility test passed,
+the game initialized the multiplayer menu and Steam connection panel, and the
+launcher read the ready flag successfully. Two-PC play, trading and synchronized
+saves still need testing.
+
+[Инструкция на русском](docs/STEAM-RU.md)
+
+## Build and install on Windows
+
+1. Download the mod ZIP from the [upstream v0.1.4 release](https://github.com/Fitchers/Frostpunk_multiplayer/releases/tag/v0.1.4).
+   Keep the original folder as a backup and make a separate working copy outside the game directory.
+2. Get [this fork's source ZIP](https://github.com/GrumpyMonka/Frostpunk_multiplayer/archive/refs/heads/main.zip)
+   and extract it to a different directory. The source archive contains no game or mod executables.
+3. With Visual Studio 2022, Desktop development with C++ and a Windows SDK installed,
+   run the following command in PowerShell from the extracted source directory.
+
+   ```powershell
+   .\scripts\Build-FrostMenuMod.ps1
+   ```
+
+4. Close Frostpunk. Copy only `bin\FrostMenuMod.dll` and `bin\FrostpunkMultiplayerLauncher.exe`
+   into the working copy from step 1, replacing those two files. Upstream checksums
+   apply to the unmodified download. Leave the other files together.
+5. Start Steam, then run `FrostpunkMultiplayerLauncher.exe` from the working copy.
+   Look for `Steam 20303936 main menu verified.` in `FrostMenuMod.log` on this build.
+   To return to the base game, close Frostpunk and start it directly in Steam.
 
 Do not copy the mod files into the Frostpunk installation directory.
 In Frostpunk's display settings, use **Windowed**, not Fullscreen: the custom

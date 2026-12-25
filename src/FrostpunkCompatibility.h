@@ -65,6 +65,7 @@ struct Profile {
     std::uintptr_t saveOwnerVtable{};
     std::uintptr_t economyVtable{};
     bool verified161{};
+    bool steam20303936{};
 };
 
 struct Section {
@@ -300,6 +301,13 @@ inline bool resolve(std::uintptr_t base, Profile& out, std::string& error) {
     bool allAt161Seeds = true;
     for (const auto& symbol : symbols) {
         auto value = findUnique(image, symbol.pattern, symbol.seed);
+        // Steam 20303936: menu controller verified against the main panel type and slot 32.
+        if (!value && symbol.field == &Profile::mainMenuUpdate) {
+            constexpr const char* steamMenu = "48 8B C4 55 41 54 41 55 41 56 41 57 48 8D A8 48 F7 FF FF 48 81 EC 90 09 00 00 48 C7 45 B8 FE FF FF FF 48 89 58 10 48 89 70 18 48 89 78 20 48 8B 05 83 87 ED 00 48 33 C4 48 89 85 80 08 00 00 4C 8B F1 48 89 4C 24 70 45 33 E4 41 8B F4 44 89 64 24 60";
+            value = findUnique(image, steamMenu);
+            if (value != 0x19C61C0) value = 0;
+            profile.steam20303936 = value != 0;
+        }
         if (!value && std::strcmp(symbol.name, "loadingPredicate") == 0) {
             // 1.6.2 inserted a tiny adjacent accessor between this predicate
             // and the following function. The predicate itself and its

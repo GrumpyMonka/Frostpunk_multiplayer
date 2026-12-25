@@ -41,6 +41,8 @@ constexpr std::uint8_t kExpectedUpdatePrologue[] = {
     0x48, 0x8B, 0xC4, 0x55, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
     0x41, 0x57, 0x48, 0x8D, 0xA8, 0x98, 0xF7, 0xFF, 0xFF,
 };
+constexpr std::uint8_t kSteam20303936UpdatePrologue[] = {0x48, 0x8B, 0xC4, 0x55, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xA8, 0x48, 0xF7, 0xFF, 0xFF};
+static_assert(sizeof(kSteam20303936UpdatePrologue) == sizeof(kExpectedUpdatePrologue));
 constexpr std::uint8_t kExpectedBindButtonsPrologue[] = {
     0x40, 0x55, 0x57, 0x41, 0x56, 0x48, 0x8B, 0xEC, 0x48, 0x83,
     0xEC, 0x40, 0x48, 0xC7, 0x45, 0xF0, 0xFE, 0xFF, 0xFF, 0xFF,
@@ -2085,7 +2087,8 @@ bool installHooks() {
     g_originalMenuPanelCallback = g_callbackHook.original<MenuPanelCallback>();
 
     if (!g_updateHook.install(updateTarget, reinterpret_cast<void*>(mainMenuUpdateHook),
-                              kExpectedUpdatePrologue, sizeof(kExpectedUpdatePrologue))) {
+                              g_profile.steam20303936 ? kSteam20303936UpdatePrologue : kExpectedUpdatePrologue,
+                              sizeof(kExpectedUpdatePrologue))) {
         logLine(L"Main-menu update hook signature mismatch; unsupported Frostpunk build.");
         return false;
     }
@@ -2145,6 +2148,7 @@ DWORD WINAPI workerThread(void*) {
     logLine(g_profile.verified161
         ? L"Compatibility scan selected the verified Frostpunk 1.6.1 profile."
         : L"Compatibility scan resolved this Frostpunk build from code signatures.");
+    if (g_profile.steam20303936) logLine(L"Steam 20303936 main menu verified.");
     if (!installHooks()) return 2;
     const auto overlayName = frostoverlay::name(GetCurrentProcessId());
     g_overlayMapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
