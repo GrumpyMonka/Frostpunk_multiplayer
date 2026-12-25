@@ -23,7 +23,21 @@ saves still need testing.
 
 [Инструкция на русском](docs/STEAM-RU.md)
 
-## Build and install on Windows
+## Install on Windows without compiling
+
+[Download the Steam installer](https://github.com/GrumpyMonka/Frostpunk_multiplayer/releases/download/v0.1.4-steam.1/Frostpunk-Multiplayer-Steam-Setup.exe) · [Инструкция на русском](docs/STEAM-RU.md)
+
+Save the installer in a writable folder outside the game directory. It creates a new
+`Frostpunk-Multiplayer-Steam` folder next to itself. It downloads the original
+v0.1.4 ZIP from Fitchers, verifies SHA-256, applies the two bundled updates and
+checks every output file. For offline installation, put the original
+`Frostpunk-Multiplayer-v0.1.4.zip` beside the installer. Existing folders are preserved.
+
+Start Steam and run `FrostpunkMultiplayerLauncher.exe` from the new folder.
+Use Windowed mode. This is an unsigned community build for Windows x64.
+The installer source is in [installer/Setup.cs](installer/Setup.cs).
+
+## Build from source on Windows
 
 1. Download the mod ZIP from the [upstream v0.1.4 release](https://github.com/Fitchers/Frostpunk_multiplayer/releases/tag/v0.1.4).
    Keep the original folder as a backup and make a separate working copy outside the game directory.
